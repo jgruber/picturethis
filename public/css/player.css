@@ -238,3 +238,37 @@ button.team-swatch:disabled { opacity: 0.45; cursor: not-allowed; }
 
 .hourglass-toggle { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .hourglass-toggle input { width: auto; }
+
+/* --- card view (drawer's private) --- */
+.card-view {
+  background: linear-gradient(135deg, #ffffff 0%, #f1f5f9 100%);
+  color: #211a04;
+  border-radius: 14px;
+  padding: 16px 20px;
+  text-align: center;
+  box-shadow: 0 8px 20px rgba(0,0,0,0.3);
+}
+.card-view .card-topic {
+  text-transform: uppercase; letter-spacing: 0.1em;
+  color: #64748b; font-weight: 700; font-size: 0.85rem;
+}
+.card-view .card-subject {
+  font-size: 2rem; font-weight: 900; margin: 6px 0 4px; line-height: 1.1;
+}
+.card-view .hint { color: #64748b; font-size: 0.8rem; }
+
+/* --- category hint for guessing team --- */
+.category-hint {
+  margin-top: 10px;
+  background: var(--panel-solid); border: 1px dashed var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  text-align: center;
+}
+.category-hint .hint-label {
+  color: var(--dim); text-transform: uppercase;
+  letter-spacing: 0.1em; font-size: 0.7rem;
+}
+.category-hint .hint-value {
+  color: var(--accent); font-weight: 800; font-size: 1.1rem;
+}

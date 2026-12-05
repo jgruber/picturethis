@@ -61,6 +61,11 @@
       </div>
       <div class="scores-strip-mini" id="scoresMini"></div>
       <div class="active-banner" id="activeBanner">Waiting for your turn…</div>
+      <!-- When another team is drawing, guessers see only the category hint. -->
+      <div class="category-hint" id="categoryHint" hidden>
+        <div class="hint-label">Category</div>
+        <div class="hint-value" id="categoryValue">—</div>
+      </div>
       <div class="phone-timer" id="phoneTimer" hidden>—</div>
       <div class="row">
         <button id="gotItBtn" class="good big" type="button" hidden>✓ My team guessed it (+1)</button>
@@ -72,6 +77,12 @@
       <div class="mini-status">
         <div>Your turn! <strong id="teamTag">—</strong></div>
         <div class="phone-timer big-timer" id="drawerTimer">—</div>
+      </div>
+      <!-- Private card: only the active drawer ever sees `subject`. -->
+      <div class="card-view" id="cardView" hidden>
+        <div class="card-topic" id="cardTopic">—</div>
+        <div class="card-subject" id="cardSubject">—</div>
+        <div class="hint">Others see only the category. Don't say the word aloud.</div>
       </div>
       <div class="tools">
         <div class="palette" id="palette" role="group" aria-label="Colors"></div>

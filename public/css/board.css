@@ -92,6 +92,29 @@ button.rules-btn {
 .active-label { color: var(--dim); text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.85rem; }
 .active-name  { font-size: 2.2rem; font-weight: 800; color: var(--fg); }
 .active-team  { color: var(--accent); font-weight: 700; }
+.active-category {
+  display: inline-block;
+  margin-top: 6px;
+  padding: 4px 12px;
+  background: rgba(255,255,255,0.08);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--fg);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  font-size: 0.8rem;
+}
+/* Revealed subject chip — only shown on the board after a turn ends. */
+.revealed-card {
+  display: inline-flex; align-items: center; gap: 10px;
+  padding: 8px 18px; margin-left: 12px;
+  background: linear-gradient(135deg, #ffffff 0%, #f1f5f9 100%);
+  color: #211a04; border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(0,0,0,0.3);
+}
+.revealed-card .rc-label { color: #64748b; font-size: 0.7rem; letter-spacing: 0.1em; text-transform: uppercase; font-weight: 700; }
+.revealed-card .rc-subject { font-weight: 900; font-size: 1.1rem; }
 
 .scores-strip { display: flex; gap: 14px; flex-wrap: wrap; justify-content: flex-end; }
 .team-score {

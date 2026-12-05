@@ -24,6 +24,7 @@
  */
 
 const path = require('path');
+const fs = require('fs');
 const http = require('http');
 const express = require('express');
 const QRCode = require('qrcode');
@@ -33,6 +34,35 @@ const PORT = parseInt(process.env.PORT || '3000', 10);
 const DEFAULT_ROOM = 'DRAW';
 const DEFAULT_PASSPHRASE = process.env.DRAW_DEFAULT_PASSPHRASE || 'draw';
 const MAX_PLAYERS = 10;
+const CARDS_FILE = path.join(__dirname, 'cards.json');
+
+// ---------- card deck ----------
+// Loaded once at startup. Cards are tagged with a Pictionary-style category
+// (Person/Place/Animal, Object, Action, Difficult, All-Play); the server
+// pulls a random card per team turn, sends the subject privately to the
+// active drawer, and keeps the category visible for everyone.
+let CARD_DECK = { categories: {}, cards: [] };
+function loadDeck() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(CARDS_FILE, 'utf8'));
+    CARD_DECK = {
+      name: raw.name || 'Deck',
+      categories: raw.categories || {},
+      cards: (raw.cards || []).map((c, i) => ({
+        id: c.id || `c${i}`,
+        category: String(c.category || 'O'),
+        subject: String(c.subject || '').trim(),
+      })).filter((c) => c.subject),
+    };
+    console.log(`[drawinggames] loaded ${CARD_DECK.cards.length} cards from cards.json`);
+  } catch (e) {
+    console.warn('[drawinggames] could not load cards.json:', e.message);
+    CARD_DECK = { categories: {}, cards: [] };
+  }
+}
+loadDeck();
+
+function categoryLabel(c) { return CARD_DECK.categories[c] || c; }
 
 // 16-colour drawing palette the phone and board share. Keep the order and
 // contents stable — swatches render in this order on the phone.
@@ -102,6 +132,15 @@ function newRoom(code) {
     winner: null,
     turnSeconds: 60,
     message: null,
+    // Pictionary card state. `drawPool` holds the shuffled card ids remaining
+    // in the current "shoe"; when it empties, we reshuffle. `privateCard` is
+    // the card currently held by the active drawer — subject travels only to
+    // that one socket, never into publicState.
+    drawPool: [],
+    currentCategory: null,
+    currentCategoryLabel: null,
+    revealedCard: null, // last card's { category, subject } once the turn ends
+    privateCard: null,
     // Drawing surface.
     canvas: { w: 1000, h: 1778 },
     canvasBg: '#ffffff',
@@ -166,6 +205,12 @@ function publicState(room) {
     teams: room.teams,
     activeTeamId: room.activeTeamId,
     activeSlot: room.activeSlot,
+    // Only the category is public — the subject is the drawer's secret.
+    currentCategory: room.currentCategory,
+    currentCategoryLabel: room.currentCategoryLabel,
+    // Last turn's revealed card (shown briefly on the board after Got-it/End).
+    revealedCard: room.revealedCard,
+    deckSize: CARD_DECK.cards.length,
     winTarget: room.winTarget,
     winner: room.winner,
     turnSeconds: room.turnSeconds,
@@ -337,13 +382,10 @@ function scheduleTimerDone(room) {
     live.timer.endAt = null;
     broadcastTimer(live);
     // Pictionary rule: if the timer runs out mid-draw, the team doesn't
-    // score and the pen passes to the next team. Fire this only when
-    // the hourglass expired during a live team turn.
+    // score and the pen passes to the next team. Reveal the card first so
+    // the board can show what they were trying to draw.
     if (live.phase === 'drawing' && live.activeTeamId != null) {
-      setMsg(live, "Time's up!", 1800);
-      if (live.currentStroke) finalizeCurrentStroke(live);
-      const nextId = nextTeamId(live, live.activeTeamId);
-      startTeamTurn(live, nextId);
+      endTeamTurn(live, "Time's up!");
     } else {
       broadcast(live);
     }
@@ -451,9 +493,39 @@ function passWithinTeam(room) {
   return next;
 }
 
+// ---------- deck helpers ----------
+function shuffleDrawPool(room) {
+  const ids = CARD_DECK.cards.map((c) => c.id);
+  for (let i = ids.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+  }
+  room.drawPool = ids;
+}
+function drawNextCard(room) {
+  if (!CARD_DECK.cards.length) return null;
+  if (!room.drawPool.length) shuffleDrawPool(room);
+  if (!room.drawPool.length) return null;
+  const id = room.drawPool.shift();
+  return CARD_DECK.cards.find((c) => c.id === id) || drawNextCard(room);
+}
+function sendPrivateCardTo(room, slot) {
+  if (!room.privateCard || slot == null) return;
+  const sockets = io.sockets.adapter.rooms.get(room.code);
+  if (!sockets) return;
+  for (const sid of sockets) {
+    const s = io.sockets.sockets.get(sid);
+    if (!s) continue;
+    if (s.data && s.data.role === 'player' && s.data.slot === slot) {
+      s.emit('card:private', room.privateCard);
+    }
+  }
+}
+
 // ---------- game lifecycle ----------
 // Start a new TEAM turn: a team becomes active, a teammate picks up the pen,
-// canvas is cleared, hourglass is armed (with its 2 s pre-roll).
+// canvas is cleared, a fresh card is dealt to the drawer, the hourglass is
+// armed (with its 2 s pre-roll).
 function startTeamTurn(room, teamId) {
   if (teamId == null) { room.activeTeamId = null; room.activeSlot = null; return; }
   room.activeTeamId = teamId;
@@ -461,9 +533,54 @@ function startTeamTurn(room, teamId) {
   room.phase = 'drawing';
   room.strokes = [];
   room.currentStroke = null;
+  room.revealedCard = null;
+  // Deal a card privately to the active drawer. Everyone else only sees the
+  // category; the subject is the drawer's secret until the turn ends.
+  const card = drawNextCard(room);
+  if (card) {
+    room.privateCard = { id: card.id, category: card.category, subject: card.subject };
+    room.currentCategory = card.category;
+    room.currentCategoryLabel = categoryLabel(card.category);
+  } else {
+    room.privateCard = null;
+    room.currentCategory = null;
+    room.currentCategoryLabel = null;
+  }
   io.to(room.code).emit('canvas:cleared');
   armTurnTimer(room);
   broadcast(room);
+  sendPrivateCardTo(room, room.activeSlot);
+}
+
+// End the current team's turn. Reveals the card to everyone (so the losing
+// team can see what they missed) and clears private state.
+function revealAndClearCard(room) {
+  if (room.privateCard) {
+    room.revealedCard = { category: room.privateCard.category, subject: room.privateCard.subject };
+  }
+  room.privateCard = null;
+  room.currentCategory = null;
+  room.currentCategoryLabel = null;
+}
+
+// Shared "team turn over" path. Reveals the card, drops to turn-ended for
+// 2.5 s so everyone can read the word on the board, then advances.
+const TURN_END_LINGER_MS = 2500;
+function endTeamTurn(room, bannerMsg) {
+  if (room.currentStroke) finalizeCurrentStroke(room);
+  cancelTurnTimer(room);
+  revealAndClearCard(room);
+  room.phase = 'turn-ended';
+  if (bannerMsg) setMsg(room, bannerMsg, TURN_END_LINGER_MS);
+  else broadcast(room);
+  const code = room.code;
+  setTimeout(() => {
+    if (!rooms.has(code)) return;
+    const live = rooms.get(code);
+    if (live.phase !== 'turn-ended') return;
+    const nextId = nextTeamId(live, live.activeTeamId);
+    startTeamTurn(live, nextId);
+  }, TURN_END_LINGER_MS);
 }
 
 function endGameIfWon(room) {
@@ -488,6 +605,11 @@ function resetGame(room) {
   room.currentStroke = null;
   room.winner = null;
   room.teams.forEach((t) => { t.score = 0; });
+  room.drawPool = [];
+  room.privateCard = null;
+  room.revealedCard = null;
+  room.currentCategory = null;
+  room.currentCategoryLabel = null;
   io.to(room.code).emit('canvas:cleared');
 }
 
@@ -550,6 +672,12 @@ io.on('connection', (socket) => {
       strokes: room.strokes,
       currentStroke: room.currentStroke,
     });
+    // If this socket is the active drawer reconnecting mid-turn, resend
+    // their private card so they can keep drawing without losing the word.
+    if (role === 'player' && socket.data.slot != null
+        && socket.data.slot === room.activeSlot && room.privateCard) {
+      socket.emit('card:private', room.privateCard);
+    }
     broadcast(room);
   });
 
@@ -705,9 +833,10 @@ io.on('connection', (socket) => {
     if (!pl || !pl.joined) return;
     if (room.currentStroke) finalizeCurrentStroke(room);
     if (pl.teamId === room.activeTeamId && room.phase === 'drawing') {
-      // Teammate hand-off — keep the clock and the canvas as-is.
+      // Teammate hand-off — keep the clock, the canvas and the card.
       room.activeSlot = n;
       broadcast(room);
+      sendPrivateCardTo(room, n);
     } else {
       // Different team (or coming from lobby / over): start a new team turn.
       startTeamTurn(room, pl.teamId);
@@ -721,6 +850,7 @@ io.on('connection', (socket) => {
     if (!room) return;
     if (room.phase === 'over' || room.phase === 'lobby') return;
     if (room.currentStroke) finalizeCurrentStroke(room);
+    revealAndClearCard(room);
     const nextId = nextTeamId(room, room.activeTeamId);
     startTeamTurn(room, nextId);
   });
@@ -729,17 +859,7 @@ io.on('connection', (socket) => {
     const room = roomIfPlayer();
     if (!room) return;
     if (room.phase !== 'drawing') return;
-    if (room.currentStroke) finalizeCurrentStroke(room);
-    cancelTurnTimer(room);
-    room.phase = 'turn-ended';
-    setMsg(room, 'Turn ended.', 2500);
-    setTimeout(() => {
-      if (!rooms.has(room.code)) return;
-      const live = rooms.get(room.code);
-      if (live.phase !== 'turn-ended') return;
-      const nextId = nextTeamId(live, live.activeTeamId);
-      startTeamTurn(live, nextId);
-    }, 2500);
+    endTeamTurn(room, 'Turn ended.');
   });
 
   socket.on('host:resetGame', () => {
@@ -749,17 +869,15 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
-  // Team guessed the picture — +1 to that team, next team's turn.
+  // Team guessed the picture — +1 to that team, reveal the card, next team's turn.
   socket.on('player:gotIt', () => {
     const room = roomIfPlayer();
     if (!room) return;
     if (room.phase !== 'drawing') return;
-    if (room.currentStroke) finalizeCurrentStroke(room);
     const team = teamForSlot(room, room.activeSlot);
     if (team) team.score += 1;
-    if (endGameIfWon(room)) { broadcast(room); return; }
-    const nextId = nextTeamId(room, room.activeTeamId);
-    startTeamTurn(room, nextId);
+    if (endGameIfWon(room)) { revealAndClearCard(room); broadcast(room); return; }
+    endTeamTurn(room, `${team ? team.name : 'Team'} got it!`);
   });
 
   // Pictionary pass-pen: TEAMMATE ONLY. Hourglass keeps running.
@@ -779,6 +897,8 @@ io.on('connection', (socket) => {
       return;
     }
     broadcast(room);
+    // Same team keeps the same card; just privately mirror it to the new drawer.
+    sendPrivateCardTo(room, next);
     if (cb) cb({ ok: true, next });
   });
 

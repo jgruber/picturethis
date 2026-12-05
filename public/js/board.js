@@ -7,6 +7,7 @@
   const $play = document.getElementById('play');
   const $activeName = document.getElementById('activeName');
   const $activeTeam = document.getElementById('activeTeam');
+  const $activeCategory = document.getElementById('activeCategory');
   const $scoresStrip = document.getElementById('scoresStrip');
   const $statusBanner = document.getElementById('statusBanner');
   const $stage = document.getElementById('stage');
@@ -191,7 +192,25 @@
       $scoresStrip.appendChild(el);
     }
 
-    $statusBanner.textContent = state.message || '';
+    // Public category label — shown while a turn is running so guessers on
+    // the big screen can see the hint along with the drawing.
+    if (state.currentCategoryLabel && state.phase === 'drawing') {
+      $activeCategory.hidden = false;
+      $activeCategory.textContent = state.currentCategoryLabel;
+    } else {
+      $activeCategory.hidden = true;
+    }
+
+    // Status banner: either the room's broadcast message, or the revealed
+    // word from the just-ended turn.
+    let banner = state.message || '';
+    if (state.revealedCard && state.revealedCard.subject) {
+      const sub = state.revealedCard.subject;
+      banner = banner
+        ? `${banner} — the word was "${sub}"`
+        : `The word was "${sub}"`;
+    }
+    $statusBanner.textContent = banner;
 
     if (state.canvas && (state.canvas.w !== drawerSize.w || state.canvas.h !== drawerSize.h)) {
       applyCanvasSize(state.canvas);

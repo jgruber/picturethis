@@ -40,6 +40,11 @@
   const $canvas = document.getElementById('playerCanvas');
   const $gotItDrawBtn = document.getElementById('gotItDrawBtn');
   const $endTurnBtn = document.getElementById('endTurnBtn');
+  const $cardView = document.getElementById('cardView');
+  const $cardTopic = document.getElementById('cardTopic');
+  const $cardSubject = document.getElementById('cardSubject');
+  const $categoryHint = document.getElementById('categoryHint');
+  const $categoryValue = document.getElementById('categoryValue');
 
   // --- settings drawer refs ---
   const $openSettings = document.getElementById('openSettings');
@@ -90,7 +95,16 @@
   }
 
   let lastState = null;
+  // Private card for the active drawer only. Received via `card:private`;
+  // cleared locally when we're no longer drawing so it doesn't leak when
+  // we next see the panel.
+  let privateCard = null;
   const sock = DG.connect('player', { slot }, onState);
+
+  sock.on('card:private', (card) => {
+    privateCard = card || null;
+    renderCard();
+  });
 
   // --- canvas snapshot / live stroke relay ---
   sock.on('canvas:snapshot', (snap) => {
@@ -213,10 +227,10 @@
       $teamTag.textContent = myTeam ? myTeam.name : me.teamId;
       renderPalette(state.palette || []);
       renderWidths();
-      // The palette was rendered first time only — mark the current color active.
       if (!$palette.querySelector('.swatch.active') && $palette.firstChild) {
         $palette.firstChild.classList.add('active');
       }
+      renderCard();
       requestAnimationFrame(() => {
         painter.resize();
         reportCanvasSize();
@@ -224,6 +238,7 @@
     } else {
       // Someone else drawing or between turns
       showPanels('wait');
+      privateCard = null;
       const active = state.activeSlot != null ? state.players[state.activeSlot] : null;
       const activeTeam = active ? state.teams.find((t) => t.id === active.teamId) : null;
       if (active) {
@@ -231,16 +246,33 @@
         $activeBanner.innerHTML =
           `<div><strong>${escapeHtml(active.name || ('Player ' + (active.slot + 1)))}</strong> is drawing for <strong>${escapeHtml(activeTeam ? activeTeam.name : active.teamId)}</strong>.</div>` +
           `<div class="hint" style="margin-top:6px">${sameTeam ? "Shout guesses — you're on the drawing team!" : "The other team is drawing — wait your turn."}</div>`;
-        // Only the drawing team sees the Got-it button (as a referee backup).
         $gotItBtn.hidden = !sameTeam;
       } else {
         $activeBanner.textContent = 'Between turns…';
         $gotItBtn.hidden = true;
       }
+      // Guessers see only the category.
+      if (state.currentCategoryLabel && state.phase === 'drawing') {
+        $categoryHint.hidden = false;
+        $categoryValue.textContent = state.currentCategoryLabel;
+      } else {
+        $categoryHint.hidden = true;
+      }
     }
 
     renderSettings(state);
     renderPhoneTimer();
+  }
+
+  function renderCard() {
+    if (!privateCard || !lastState || lastState.activeSlot !== slot) {
+      $cardView.hidden = true;
+      return;
+    }
+    $cardView.hidden = false;
+    const cats = { P: 'Person / Place / Animal', O: 'Object', A: 'Action', D: 'Difficult', AP: 'All Play' };
+    $cardTopic.textContent = cats[privateCard.category] || privateCard.category || 'Card';
+    $cardSubject.textContent = privateCard.subject || '—';
   }
 
   function showPanels(which) {
