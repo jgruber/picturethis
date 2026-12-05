@@ -234,7 +234,7 @@
       // Team-colour swatches: the active drawer picks the board tint for their team.
       renderTeamSwatches(
         $drawTeamSwatches,
-        state.teamPalette || [],
+        (state.config && state.config.teamPalette) || [],
         myTeam ? myTeam.color : null,
         me.teamId,
         true,
