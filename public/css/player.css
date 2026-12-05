@@ -239,6 +239,32 @@ button.team-swatch:disabled { opacity: 0.45; cursor: not-allowed; }
 .hourglass-toggle { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
 .hourglass-toggle input { width: auto; }
 
+/* --- team-bg picker (drawer picks the board tint) --- */
+.team-bg-picker {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  background: var(--panel-solid);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.team-bg-picker .label {
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  font-size: 0.7rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.team-bg-picker .swatch-grid {
+  flex: 1;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+  margin: 0;
+}
+.team-bg-picker button.team-swatch { width: 22px; height: 22px; }
+
 /* --- card view (drawer's private) --- */
 .card-view {
   background: linear-gradient(135deg, #ffffff 0%, #f1f5f9 100%);

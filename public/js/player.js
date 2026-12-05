@@ -40,6 +40,7 @@
   const $canvas = document.getElementById('playerCanvas');
   const $gotItDrawBtn = document.getElementById('gotItDrawBtn');
   const $endTurnBtn = document.getElementById('endTurnBtn');
+  const $drawTeamSwatches = document.getElementById('drawTeamSwatches');
   const $cardView = document.getElementById('cardView');
   const $cardTopic = document.getElementById('cardTopic');
   const $cardSubject = document.getElementById('cardSubject');
@@ -230,6 +231,14 @@
       if (!$palette.querySelector('.swatch.active') && $palette.firstChild) {
         $palette.firstChild.classList.add('active');
       }
+      // Team-colour swatches: the active drawer picks the board tint for their team.
+      renderTeamSwatches(
+        $drawTeamSwatches,
+        state.teamPalette || [],
+        myTeam ? myTeam.color : null,
+        me.teamId,
+        true,
+      );
       renderCard();
       requestAnimationFrame(() => {
         painter.resize();
