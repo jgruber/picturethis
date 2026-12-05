@@ -155,7 +155,7 @@
       cell.innerHTML =
         `<div class="team-pill" style="background:${teamColor(tid)}">${escapeHtml(teamName(tid))}</div>` +
         `<img src="/qr?data=${encodeURIComponent(url)}" alt="QR for slot ${i + 1}" />` +
-        `<div class="slot-label">Player ${i + 1}</div>` +
+        `<a class="slot-label" href="${url}" target="_blank" rel="noopener">Player ${i + 1}</a>` +
         `<div class="status">${status}</div>`;
       $qrGrid.appendChild(cell);
     }
