@@ -1,5 +1,5 @@
 /*
- * drawinggames — phone-as-canvas drawing games
+ * picturethis — phone-as-canvas Pictionary
  *
  * Multi-screen web app: a main-board big display + player phones. Players
  * take turns drawing on a canvas; the stroke mirrors in real-time onto the
@@ -54,9 +54,9 @@ function loadDeck() {
         subject: String(c.subject || '').trim(),
       })).filter((c) => c.subject),
     };
-    console.log(`[drawinggames] loaded ${CARD_DECK.cards.length} cards from cards.json`);
+    console.log(`[picturethis] loaded ${CARD_DECK.cards.length} cards from cards.json`);
   } catch (e) {
-    console.warn('[drawinggames] could not load cards.json:', e.message);
+    console.warn('[picturethis] could not load cards.json:', e.message);
     CARD_DECK = { categories: {}, cards: [] };
   }
 }
@@ -1047,8 +1047,8 @@ io.on('connection', (socket) => {
 if (require.main === module) {
   server.listen(PORT, () => {
     getRoom(DEFAULT_ROOM);
-    console.log(`[drawinggames] listening on http://localhost:${PORT}`);
-    console.log(`[drawinggames] default room code: ${DEFAULT_ROOM}`);
+    console.log(`[picturethis] listening on http://localhost:${PORT}`);
+    console.log(`[picturethis] default room code: ${DEFAULT_ROOM}`);
   });
 }
 

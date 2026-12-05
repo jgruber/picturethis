@@ -1,4 +1,4 @@
-// Shared client bootstrap for drawinggames. Reads room code from the URL,
+// Shared client bootstrap for picturethis. Reads room code from the URL,
 // connects socket.io, joins with a role, and keeps `DG.state` current.
 //
 // Passphrases are stored under `dg:pass:<ROOM>` in localStorage; a `?pass=`

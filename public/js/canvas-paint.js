@@ -1,4 +1,4 @@
-// Shared canvas paint helper for drawinggames.
+// Shared canvas paint helper for picturethis.
 // Draws normalized (0..1) stroke data onto a CSS-sized canvas.
 //
 // A "painter" is a stateful wrapper around a 2D context that knows how to:
