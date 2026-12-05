@@ -1,0 +1,10 @@
+services:
+  drawinggames:
+    build: .
+    image: drawinggames:latest
+    container_name: drawinggames
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      PORT: "3000"

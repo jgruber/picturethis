@@ -1,0 +1,16 @@
+{
+  "name": "picturethis",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Multi-screen phone-as-canvas Pictionary clone.",
+  "main": "server.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.19.2",
+    "qrcode": "^1.5.3",
+    "socket.io": "^4.7.5"
+  }
+}

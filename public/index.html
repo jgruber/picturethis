@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>drawinggames — pick a role</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/css/base.css" />
+</head>
+<body class="landing">
+  <main>
+    <h1>drawinggames</h1>
+    <p class="subtitle">Phone-as-canvas Pictionary — low-latency mirror on the big screen</p>
+
+    <section class="room-picker">
+      <div class="room-active">
+        <span class="label">Active room:</span>
+        <code id="activeRoomDisplay">DRAW</code>
+      </div>
+      <div id="roomForm" class="room-form" role="group" aria-label="Pick a room">
+        <label>Room name
+          <input id="roomInput" type="text" maxlength="24" placeholder="e.g. FRIDAY" autocomplete="off" />
+        </label>
+        <label>Passphrase
+          <input id="joinSecret" type="text" maxlength="64" placeholder="type to join or create"
+                 autocomplete="off" data-lpignore="true" data-1p-ignore="true"
+                 data-form-type="other" name="joinSecret" />
+        </label>
+        <button id="roomFormSubmit" type="button" class="primary">Use this room</button>
+      </div>
+      <p class="hint" style="margin:-4px 0 10px">
+        A new room name creates that room with the passphrase you type. Players who scan the QR on
+        the main board don't need to type it.
+      </p>
+      <div class="room-list-wrap">
+        <div class="room-list-header">
+          <span>Existing rooms</span>
+          <button id="refreshRooms" type="button" class="ghost small">Refresh</button>
+        </div>
+        <ul id="roomList" class="room-list"></ul>
+      </div>
+    </section>
+
+    <section class="role-grid">
+      <a class="role-card board" id="link-board" href="/board.html">
+        <div class="role-icon">□</div>
+        <h2>Main board</h2>
+        <p>Big display: QR codes to join, mirrored drawing canvas, scores, hourglass.</p>
+      </a>
+      <a class="role-card player" id="link-player" href="/player.html">
+        <div class="role-icon">1</div>
+        <h2>Join as Player 1</h2>
+        <p>Drops you straight into name entry. Other slots: scan the QR on the board.</p>
+      </a>
+    </section>
+    <footer>
+      <small>Add <code>?room=NAME</code> to any URL to join that room directly.</small>
+    </footer>
+  </main>
+  <script src="/js/home.js"></script>
+</body>
+</html>

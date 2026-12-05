@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no" />
+  <title>Player — drawinggames</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/player.css" />
+</head>
+<body class="player">
+  <div class="topbar">
+    <div class="brand" id="brand">Player</div>
+    <div class="topbar-right">
+      <div class="room">Room <code id="roomCode">DRAW</code></div>
+      <button id="openSettings" class="gear" type="button" title="Settings &amp; game controls" aria-label="Settings">⚙</button>
+    </div>
+  </div>
+
+  <main class="player-main">
+    <!-- Slot picker -->
+    <section id="slotPicker" class="card" hidden>
+      <h2>Pick a slot</h2>
+      <div class="row" id="slotButtons"></div>
+    </section>
+
+    <!-- Name entry + team -->
+    <section id="nameEntry" class="card" hidden>
+      <h2>You are <span id="slotLabel"></span></h2>
+      <label>Your name
+        <input id="nameInput" type="text" placeholder="Type your name" autocomplete="off" />
+      </label>
+      <label>Team
+        <select id="teamSelect">
+          <option value="A">Team A</option>
+          <option value="B">Team B</option>
+        </select>
+      </label>
+      <div class="row">
+        <button id="readyBtn" class="primary">Ready</button>
+        <button id="pickSlotBtn" class="ghost" hidden>Pick different slot</button>
+      </div>
+      <p class="hint" id="readyStatus"></p>
+    </section>
+
+    <!-- Lobby (after ready, before game starts) -->
+    <section id="lobbyStatus" class="card" hidden>
+      <h2>Lobby</h2>
+      <p class="hint">Players who joined:</p>
+      <div class="players-mini" id="lobbyPlayers"></div>
+      <p class="hint" style="margin-top:12px">
+        Anyone can open <strong>⚙ Settings</strong> (top-right) to tweak teams and start the game.
+      </p>
+    </section>
+
+    <!-- Waiting (guesser / other team / between turns) -->
+    <section id="waitPanel" class="card" hidden>
+      <div class="mini-status">
+        <div>Phase: <strong id="phaseLabel">—</strong></div>
+        <div>You: <strong id="meName">—</strong> (<span id="meTeam">—</span>)</div>
+      </div>
+      <div class="scores-strip-mini" id="scoresMini"></div>
+      <div class="active-banner" id="activeBanner">Waiting for your turn…</div>
+      <div class="phone-timer" id="phoneTimer" hidden>—</div>
+      <div class="row">
+        <button id="gotItBtn" class="good big" type="button" hidden>✓ My team guessed it (+1)</button>
+      </div>
+    </section>
+
+    <!-- Draw panel (active drawer only) -->
+    <section id="drawPanel" hidden>
+      <div class="mini-status">
+        <div>Your turn! <strong id="teamTag">—</strong></div>
+        <div class="phone-timer big-timer" id="drawerTimer">—</div>
+      </div>
+      <div class="tools">
+        <div class="palette" id="palette" role="group" aria-label="Colors"></div>
+        <div class="widths" id="widths" role="group" aria-label="Brush widths"></div>
+        <label class="bg-picker" title="Canvas background colour">
+          <span>Bg</span>
+          <input id="bgPicker" type="color" value="#ffffff" />
+        </label>
+        <div class="actions">
+          <button id="undoBtn" class="ghost small" type="button">Undo</button>
+          <button id="clearBtn" class="ghost small" type="button">Clear</button>
+          <button id="passBtn" class="ghost small" type="button" title="Pass pen to a teammate">Pass pen</button>
+        </div>
+      </div>
+      <div class="canvas-stage" id="canvasStage">
+        <canvas id="playerCanvas"></canvas>
+      </div>
+      <div class="turn-actions">
+        <button id="gotItDrawBtn" class="good" type="button">✓ Got it (+1)</button>
+        <button id="endTurnBtn"  class="danger" type="button">End turn</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings drawer -->
+  <div id="settingsBackdrop" class="drawer-backdrop" hidden></div>
+  <aside id="settingsDrawer" class="drawer" hidden aria-label="Settings">
+    <header class="drawer-head">
+      <h2>Settings &amp; controls</h2>
+      <button id="closeSettings" class="ghost" aria-label="Close">✕</button>
+    </header>
+
+    <section class="drawer-card">
+      <h3>Game setup <span class="hint">(lobby only)</span></h3>
+      <label>Players in pool:
+        <select id="setNumPlayers">
+          <option>2</option><option>3</option><option>4</option>
+          <option>5</option><option>6</option><option>7</option>
+          <option>8</option><option>9</option><option>10</option>
+        </select>
+      </label>
+      <label>Turn seconds:
+        <input id="setTurnSeconds" type="number" min="15" max="600" />
+      </label>
+      <label>Win at (points):
+        <input id="setWinTarget" type="number" min="1" max="100" />
+      </label>
+      <label>Team A name: <input id="setTeamA" type="text" maxlength="24" /></label>
+      <div class="swatch-row">
+        <span class="swatch-label">Team A color:</span>
+        <div class="swatch-grid" id="swatchA"></div>
+      </div>
+      <label>Team B name: <input id="setTeamB" type="text" maxlength="24" /></label>
+      <div class="swatch-row">
+        <span class="swatch-label">Team B color:</span>
+        <div class="swatch-grid" id="swatchB"></div>
+      </div>
+    </section>
+
+    <section class="drawer-card">
+      <h3>Hourglass</h3>
+      <label class="hourglass-toggle">
+        <input id="timerEnabled" type="checkbox" />
+        Show hourglass on the main screen
+      </label>
+      <p class="hint" style="margin:0 0 6px">The hourglass measures the team's turn — Pictionary is 60 s.</p>
+    </section>
+
+    <section class="drawer-card" id="setStartSection">
+      <h3>Start</h3>
+      <button id="setStartGame" class="primary big">Start game</button>
+      <p class="hint" id="setStartHint">—</p>
+    </section>
+
+    <section class="drawer-card" id="setTurnSection">
+      <h3>Turn controls</h3>
+      <p class="hint">Normally the drawer handles these. Use here as a referee backup.</p>
+      <div class="row">
+        <button id="setGotIt"   class="good">Got it (+1)</button>
+        <button id="setEndTurn" class="danger">End turn (no score)</button>
+      </div>
+    </section>
+
+    <section class="drawer-card">
+      <h3>Players in this room</h3>
+      <p class="hint">Tap a player to make them the drawer.</p>
+      <div class="players-mini" id="setPlayers"></div>
+    </section>
+
+    <section class="drawer-card">
+      <h3>Room</h3>
+      <label>Change passphrase:
+        <input id="setPassphrase" type="text" maxlength="64" autocomplete="off"
+               placeholder="new passphrase" data-lpignore="true" data-1p-ignore="true"
+               data-form-type="other" name="roomSecret" />
+      </label>
+      <div class="row">
+        <button id="setSavePassphrase" class="primary">Save</button>
+      </div>
+      <div class="row" style="margin-top:12px">
+        <button id="setResetGame"  class="danger">Reset game</button>
+        <button id="setDeleteRoom" class="danger">Delete room</button>
+      </div>
+    </section>
+  </aside>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/client.js"></script>
+  <script src="/js/canvas-paint.js"></script>
+  <script src="/js/player.js"></script>
+</body>
+</html>

@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Main board — drawinggames</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/css/base.css" />
+  <link rel="stylesheet" href="/css/board.css" />
+</head>
+<body class="board">
+  <div class="topbar">
+    <div class="brand">drawinggames — board</div>
+    <div class="topbar-right">
+      <div class="room">Room <code id="roomCode">DRAW</code></div>
+      <button id="openRules" class="ghost rules-btn" type="button">ℹ Rules</button>
+    </div>
+  </div>
+
+  <main>
+    <!-- Lobby: QR grid -->
+    <section id="lobby" class="lobby" hidden>
+      <h1>Scan to join</h1>
+      <p class="hint">Each player: scan the QR for your slot, type a name, pick a team, tap Ready.</p>
+      <div class="qr-grid" id="qrGrid"></div>
+      <p class="hint" id="lobbyStatus">Waiting for a player to tap Start in Settings…</p>
+    </section>
+
+    <!-- Play -->
+    <section id="play" class="play" hidden>
+      <div class="play-top">
+        <div class="active-info">
+          <div class="active-label">Drawing</div>
+          <div class="active-name" id="activeName">—</div>
+          <div class="active-team" id="activeTeam"></div>
+        </div>
+        <div class="scores-strip" id="scoresStrip"></div>
+      </div>
+
+      <div class="stage" id="stage">
+        <div class="sand-timer" id="hourglass" hidden aria-hidden="true"></div>
+        <div class="stage-frame" id="stageFrame">
+          <canvas id="boardCanvas" width="1000" height="1778"></canvas>
+        </div>
+        <div class="timer-readout" id="timerReadout" hidden>
+          <div class="time-remaining" id="timeRemaining">00:00</div>
+          <div class="time-label">Team turn</div>
+        </div>
+      </div>
+
+      <div class="status" id="statusBanner"></div>
+    </section>
+
+    <!-- Rules overlay -->
+    <div id="rulesBackdrop" class="rules-backdrop" hidden></div>
+    <section id="rulesOverlay" class="rules-overlay" hidden aria-label="Rules">
+      <div class="rules-inner">
+        <div class="rules-head">
+          <h2>How to play</h2>
+          <button id="closeRules" class="ghost" aria-label="Close">✕</button>
+        </div>
+        <div class="rules-body">
+          <section>
+            <h3>The game</h3>
+            <p>Teams take turns. One team's picturist draws on their phone; the picture
+               mirrors onto the main screen in real time. Teammates shout guesses out loud.
+               First team to reach the win target wins.</p>
+          </section>
+          <section>
+            <h3>A turn</h3>
+            <ol>
+              <li>The active team's picturist picks something to draw (or decides a prompt out-of-band).</li>
+              <li>The <strong>hourglass</strong> gives the drawer a 2 s brace, then runs for <strong>60 s</strong> (Pictionary standard).</li>
+              <li>Teammates guess out loud. Anyone on the drawing team taps <strong>Got it (+1)</strong> when they guess.</li>
+              <li>Timer runs out → no score, the pen passes to the next team.</li>
+              <li><strong>Pass pen</strong> hands the pen to a <em>teammate</em> (same clock). <strong>End turn</strong> gives up the whole turn.</li>
+            </ol>
+          </section>
+          <section>
+            <h3>No cheating</h3>
+            <ul>
+              <li>No letters, numbers, or written symbols.</li>
+              <li>No gestures, lip-syncing, or sound effects.</li>
+              <li>You may nod / shake head to confirm a correct guess.</li>
+            </ul>
+          </section>
+          <p class="hint">Game mechanics adapted from Pictionary (Hasbro / Mattel).</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Winner banner -->
+    <section id="winner" class="winner-overlay" hidden>
+      <div class="winner-inner">
+        <div class="winner-label">WINNER</div>
+        <div class="winner-name" id="winnerName">—</div>
+        <div class="winner-score" id="winnerScore">0</div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/js/client.js"></script>
+  <script src="/js/canvas-paint.js"></script>
+  <script src="/js/hourglass.js"></script>
+  <script src="/js/board.js"></script>
+</body>
+</html>

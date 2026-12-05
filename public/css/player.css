@@ -1,0 +1,240 @@
+/* Phone-friendly single-column layout. 100dvh so the mobile browser chrome
+   collapsing (iOS Safari) doesn't leave a scrollbar on the canvas stage. */
+body.player {
+  min-height: 100dvh;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+}
+body.player .topbar { flex-shrink: 0; }
+body.player .player-main {
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 540px;
+  margin: 0 auto;
+  width: 100%;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+body.player .card { padding: 12px; }
+
+/* --- top bar --- */
+button.gear {
+  background: transparent;
+  border: 1px solid var(--border);
+  padding: 6px 12px;
+  font-size: 1.3rem;
+  line-height: 1;
+  border-radius: 8px;
+}
+button.gear:hover { background: rgba(255,255,255,0.08); }
+
+/* --- slot picker --- */
+#slotPicker .row { flex-direction: column; align-items: stretch; gap: 10px; }
+.slot-btn { width: 100%; padding: 16px 20px; font-size: 1.1rem; text-align: left; }
+button.slot-btn.ghost { color: var(--fg); opacity: 0.75; }
+button.slot-btn.ghost::after { content: ' \2014 switch here'; color: var(--dim); font-weight: 400; }
+
+/* --- name entry / team select --- */
+#nameEntry label { display: block; margin-top: 10px; }
+#nameEntry input, #nameEntry select { width: 100%; }
+
+/* --- lobby / waiting mini-status --- */
+.mini-status {
+  display: flex; justify-content: space-between; gap: 10px;
+  color: var(--dim); font-size: 0.9rem; margin-bottom: 10px;
+}
+.mini-status strong { color: var(--fg); }
+.active-banner {
+  background: var(--panel-solid); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px; text-align: center; font-size: 1.1rem;
+}
+.phone-timer { font-size: 2.6rem; font-weight: 800; margin-top: 10px; text-align: center; }
+.phone-timer.warning { color: var(--danger); animation: warnPulse 1s ease-in-out infinite; }
+.big-timer { font-size: 3.2rem; }
+@keyframes warnPulse {
+  0%, 100% { transform: scale(1); }
+  50%      { transform: scale(1.06); }
+}
+
+/* --- players roster (used in lobby & drawer) --- */
+.players-mini { display: flex; gap: 8px; flex-wrap: wrap; }
+.players-mini .pm {
+  background: var(--panel-solid); border: 1px solid var(--border); border-radius: 8px;
+  padding: 8px 12px; font-size: 0.95rem; cursor: pointer;
+  transition: filter 0.1s;
+  position: relative;
+}
+.players-mini .pm:hover { filter: brightness(1.2); }
+.players-mini .pm.active { outline: 2px solid var(--accent); }
+.players-mini .pm.ready  { border-color: var(--good); }
+.players-mini .pm .ptname { font-weight: 700; }
+.players-mini .pm .ptteam {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--team-pm-color, var(--dim));
+  margin-right: 6px; vertical-align: middle;
+}
+
+/* --- team-score strip (on player phone) --- */
+.scores-strip-mini {
+  display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+  margin: 8px 0;
+}
+.scores-strip-mini .team-chip {
+  display: flex; align-items: center; gap: 8px;
+  background: var(--panel-solid); border: 1px solid var(--border); border-radius: 10px;
+  padding: 6px 12px;
+}
+.scores-strip-mini .team-chip .dot {
+  width: 12px; height: 12px; border-radius: 50%; background: var(--chip-color, var(--dim));
+}
+.scores-strip-mini .team-chip.active { outline: 2px solid var(--accent); }
+.scores-strip-mini .team-chip .tname { font-weight: 700; }
+.scores-strip-mini .team-chip .tscore { color: var(--accent); font-weight: 800; }
+
+/* --- draw panel (active drawer) --- */
+#drawPanel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  align-items: center;
+}
+.palette {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+  flex: 1 1 100%;
+}
+@media (min-width: 540px) {
+  .palette { grid-template-columns: repeat(16, 1fr); }
+}
+.palette .swatch {
+  aspect-ratio: 1 / 1;
+  border-radius: 6px;
+  border: 2px solid rgba(255,255,255,0.2);
+  cursor: pointer; position: relative; padding: 0;
+  min-height: 34px; touch-action: manipulation;
+}
+.palette .swatch.active {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px rgba(252,191,73,0.5), inset 0 0 0 2px rgba(0,0,0,0.4);
+  transform: scale(1.08);
+}
+.palette .swatch[data-light="1"] { border-color: rgba(0,0,0,0.3); }
+
+.widths { display: flex; gap: 6px; align-items: center; }
+.widths .w {
+  width: 44px; height: 44px; border-radius: 10px;
+  background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+  display: flex; align-items: center; justify-content: center;
+  color: var(--fg); cursor: pointer; padding: 0; touch-action: manipulation;
+}
+.widths .w .dot { border-radius: 50%; background: currentColor; }
+.widths .w.active { border-color: var(--accent); background: rgba(252,191,73,0.15); }
+
+.bg-picker {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 8px 4px 10px;
+  background: rgba(255,255,255,0.06); border: 1px solid var(--border);
+  border-radius: 10px; color: var(--dim);
+  font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase;
+}
+.bg-picker input[type="color"] {
+  width: 34px; height: 28px; padding: 0; margin: 0;
+  background: none; border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
+}
+.bg-picker input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
+.bg-picker input[type="color"]::-webkit-color-swatch { border: none; border-radius: 4px; }
+.bg-picker input[type="color"]::-moz-color-swatch    { border: none; border-radius: 4px; }
+
+.actions { display: flex; gap: 6px; margin-left: auto; flex-wrap: wrap; }
+.actions button { padding: 8px 12px; }
+
+/* Drawer-mounted action row below the canvas: Got it / End turn. */
+.turn-actions {
+  display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap;
+}
+.turn-actions button { flex: 1 1 auto; padding: 14px 18px; font-size: 1.1rem; font-weight: 700; }
+
+.canvas-stage {
+  flex: 1; min-height: 0;
+  background: #ffffff; border-radius: 14px;
+  box-shadow: 0 8px 28px rgba(0,0,0,0.45), inset 0 0 0 1px rgba(0,0,0,0.08);
+  position: relative; overflow: hidden;
+}
+.canvas-stage canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  display: block;
+  touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+}
+
+/* --- settings drawer --- */
+.drawer-backdrop {
+  position: fixed; inset: 0; z-index: 90;
+  background: rgba(0,0,0,0.5);
+  opacity: 0; transition: opacity 0.2s;
+}
+.drawer-backdrop.open { opacity: 1; }
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 91;
+  width: min(420px, 100vw);
+  background: var(--panel-solid);
+  border-left: 1px solid var(--border);
+  box-shadow: -4px 0 20px rgba(0,0,0,0.5);
+  padding: 0; overflow-y: auto;
+  transform: translateX(100%);
+  transition: transform 0.25s cubic-bezier(0.22, 0.61, 0.36, 1);
+}
+.drawer.open { transform: translateX(0); }
+.drawer-head {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 16px; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: var(--panel-solid); z-index: 1;
+}
+.drawer-head h2 { margin: 0; }
+.drawer-head button { padding: 6px 12px; font-size: 1.2rem; }
+.drawer-card {
+  padding: 16px; border-bottom: 1px solid var(--border);
+}
+.drawer-card h3 { color: var(--accent); font-size: 0.95rem; margin-bottom: 10px; }
+.drawer-card label {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  padding: 6px 0;
+}
+.drawer-card label input[type=text],
+.drawer-card label input[type=number],
+.drawer-card label select { width: 160px; max-width: 60%; }
+.drawer-card .row { margin-top: 10px; }
+
+/* Team color swatches in the drawer. */
+.swatch-row { display: flex; flex-direction: column; gap: 6px; padding: 6px 0; }
+.swatch-label { color: var(--dim); font-size: 0.85rem; }
+.swatch-grid {
+  display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px;
+  max-width: 100%;
+}
+button.team-swatch {
+  width: 100%; aspect-ratio: 1; min-height: 28px;
+  padding: 0; border: 2px solid rgba(255,255,255,0.15); border-radius: 6px;
+  cursor: pointer; transition: transform 0.08s;
+}
+button.team-swatch:hover:not(:disabled) { transform: scale(1.1); }
+button.team-swatch.selected {
+  border-color: #fff;
+  box-shadow: 0 0 0 2px rgba(0,0,0,0.35), 0 0 12px rgba(255,255,255,0.4);
+}
+button.team-swatch:disabled { opacity: 0.45; cursor: not-allowed; }
+
+.hourglass-toggle { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.hourglass-toggle input { width: auto; }
