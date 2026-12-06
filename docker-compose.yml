@@ -1,6 +1,9 @@
 services:
   picturethis:
-    build: .
+    build:
+      context: .
+      additional_contexts:
+        room-client-node: ../room-client-node
     image: picturethis:latest
     container_name: picturethis
     restart: unless-stopped
