@@ -541,16 +541,17 @@
     sock.emit('player:passTurn', {}, (r) => {
       if (r && r.ok === false) {
         if (r.error === 'no_teammate') {
-          alert("No teammate to pass to. Use End turn to hand the pen to the other team.");
+          modalAlert("No teammate to pass to. Use End turn to hand the pen to the other team.", { title: 'No teammate' });
         } else {
-          alert('Could not pass: ' + (r.error || 'unknown'));
+          modalAlert('Could not pass: ' + (r.error || 'unknown'), { title: 'Pass failed' });
         }
       }
     });
   });
   $gotItDrawBtn.addEventListener('click', () => sock.emit('player:gotIt'));
-  $endTurnBtn.addEventListener('click', () => {
-    if (confirm('End this team\'s turn without scoring?')) sock.emit('host:endTurn');
+  $endTurnBtn.addEventListener('click', async () => {
+    const ok = await modalConfirm("End this team's turn without scoring?", { title: 'End turn', okText: 'End turn', danger: true });
+    if (ok) sock.emit('host:endTurn');
   });
   $gotItBtn.addEventListener('click', () => sock.emit('player:gotIt'));
 
@@ -669,7 +670,7 @@
   $setStartGame.addEventListener('click', () => {
     sock.emit('host:startGame', null, (reply) => {
       if (reply && reply.ok) closeDrawer();
-      else alert('Could not start: ' + ((reply && reply.error) || 'unknown'));
+      else modalAlert('Could not start: ' + ((reply && reply.error) || 'unknown'), { title: 'Start failed' });
     });
   });
   $setGotIt.addEventListener('click', () => sock.emit('player:gotIt'));
@@ -682,20 +683,24 @@
       if (reply && reply.ok) {
         if (DG.setPassphrase) DG.setPassphrase(pp);
         $setPassphrase.value = '';
-        alert('Passphrase updated.');
+        modalAlert('Passphrase updated.', { title: 'Saved' });
       } else {
-        alert('Could not save: ' + ((reply && reply.error) || 'unknown'));
+        modalAlert('Could not save: ' + ((reply && reply.error) || 'unknown'), { title: 'Save failed' });
       }
     });
   });
-  $setResetGame.addEventListener('click', () => {
-    if (confirm('Reset the game? Clears scores and sends everyone back to the lobby.')) sock.emit('host:resetGame');
+  $setResetGame.addEventListener('click', async () => {
+    const ok = await modalConfirm('Reset the game? Clears scores and sends everyone back to the lobby.',
+      { title: 'Reset game', okText: 'Reset', danger: true });
+    if (ok) sock.emit('host:resetGame');
   });
-  $setDeleteRoom.addEventListener('click', () => {
-    if (!confirm(`Delete room "${DG.room}"? Everyone will be disconnected.`)) return;
+  $setDeleteRoom.addEventListener('click', async () => {
+    const ok = await modalConfirm(`Delete room "${DG.room}"? Everyone will be disconnected.`,
+      { title: 'Delete room', okText: 'Delete', danger: true });
+    if (!ok) return;
     sock.emit('host:deleteRoom', null, (reply) => {
       if (reply && reply.ok) window.location.replace('/');
-      else alert('Could not delete: ' + ((reply && reply.error) || 'unknown'));
+      else modalAlert('Could not delete: ' + ((reply && reply.error) || 'unknown'), { title: 'Delete failed' });
     });
   });
 
@@ -709,11 +714,13 @@
     $endPlayAgain.addEventListener('click', () => sock.emit('host:resetGame'));
   }
   if ($endDeleteRoom) {
-    $endDeleteRoom.addEventListener('click', () => {
-      if (!confirm(`Delete room "${DG.room}"? Everyone will be disconnected.`)) return;
+    $endDeleteRoom.addEventListener('click', async () => {
+      const ok = await modalConfirm(`Delete room "${DG.room}"? Everyone will be disconnected.`,
+        { title: 'Delete room', okText: 'Delete', danger: true });
+      if (!ok) return;
       sock.emit('host:deleteRoom', null, (reply) => {
         if (reply && reply.ok) window.location.replace('/');
-        else alert('Could not delete: ' + ((reply && reply.error) || 'unknown'));
+        else modalAlert('Could not delete: ' + ((reply && reply.error) || 'unknown'), { title: 'Delete failed' });
       });
     });
   }
