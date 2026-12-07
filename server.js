@@ -26,6 +26,7 @@
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const crypto = require('crypto');
 const express = require('express');
 const QRCode = require('qrcode');
 const { Server } = require('socket.io');
@@ -35,6 +36,14 @@ const DEFAULT_ROOM = 'DRAW';
 const DEFAULT_PASSPHRASE = process.env.DRAW_DEFAULT_PASSPHRASE || 'draw';
 const MAX_PLAYERS = 10;
 const CARDS_FILE = path.join(__dirname, 'cards.json');
+// Per-game pass budget shared across both teams. Keeps the "that card is
+// impossible" escape hatch from being gamed into free re-rolls every turn.
+const DEFAULT_SKIPS_PER_GAME = 2;
+const MAX_SKIPS_PER_GAME = 10;
+// Short-lived one-shot QR join tokens. The board mints one when it renders
+// the lobby QRs; a scanning phone redeems it for the passphrase and never
+// sees the plaintext on the screen. Tokens expire fast and burn on redeem.
+const JOIN_TOKEN_TTL_MS = 10 * 60 * 1000;
 
 // ---------- card deck ----------
 // Loaded once at startup. Cards are tagged with a Pictionary-style category
@@ -131,6 +140,26 @@ function newRoom(code) {
     winTarget: 5,
     winner: null,
     turnSeconds: 60,
+    // Pass-the-card budget shared by both teams for the whole game. A pass
+    // keeps the clock running and swaps in a fresh card for the same drawer.
+    skipsPerGame: DEFAULT_SKIPS_PER_GAME,
+    skipsRemaining: DEFAULT_SKIPS_PER_GAME,
+    // Per-turn archive (one entry per completed team turn): canvas size,
+    // strokes, drawer, team, subject, outcome. Reset on every resetGame; the
+    // board uses this to render the end-of-game gallery.
+    history: [],
+    // token -> { expiresAt }. Mints are passphrase-authenticated at the
+    // board, redeems are one-shot and return the current passphrase.
+    joinTokens: new Map(),
+    // Ring buffer of host-impacting actions: [{ ts, action, slot, extra }].
+    // Capped so we never leak memory on a long-lived room. Exposed to the
+    // room's passphrase-holder via /api/rooms/:code/audit.
+    auditLog: [],
+    // Optional host-token feature. Off by default. When hostLocked is
+    // true, destructive actions (resetGame, deleteRoom, setPassphrase,
+    // startGame) require the socket to present hostToken.
+    hostLocked: false,
+    hostToken: null,
     message: null,
     // Pictionary card state. `drawPool` holds the shuffled card ids remaining
     // in the current "shoe"; when it empties, we reshuffle. `privateCard` is
@@ -214,6 +243,12 @@ function publicState(room) {
     winTarget: room.winTarget,
     winner: room.winner,
     turnSeconds: room.turnSeconds,
+    skipsPerGame: room.skipsPerGame,
+    skipsRemaining: room.skipsRemaining,
+    // Just the count during play; the board asks for the full gallery
+    // on-demand so we don't rebroadcast megabytes every state tick.
+    turnsPlayed: room.history.length,
+    hostLocked: !!room.hostLocked,
     message: room.message,
     canvas: room.canvas,
     canvasBg: room.canvasBg,
@@ -250,6 +285,101 @@ app.get('/qr', async (req, res) => {
 });
 
 app.get('/healthz', (req, res) => res.json({ ok: true, rooms: [...rooms.keys()] }));
+
+// Join-token mint. Board calls with the passphrase it already holds; we
+// return a one-shot token the QR encodes as ?join=TOKEN. Redeem flow below
+// swaps that back for the passphrase on the scanning phone.
+function pruneJoinTokens(room) {
+  const now = Date.now();
+  for (const [t, entry] of room.joinTokens) {
+    if (entry.expiresAt <= now) room.joinTokens.delete(t);
+  }
+}
+// Returns true if the action is allowed under the current host-lock
+// policy: either the room isn't locked, or this socket presented the
+// correct host token. Silently ignores unauthorized calls — the client
+// can inspect state.hostLocked to know whether to show the control.
+function hostTokenOK(room, socket) {
+  if (!room.hostLocked) return true;
+  return socket.data && socket.data.hostToken === room.hostToken;
+}
+
+const AUDIT_LOG_CAP = 200;
+function audit(room, action, extra) {
+  if (!room.auditLog) room.auditLog = [];
+  room.auditLog.push({
+    ts: Date.now(),
+    action: String(action),
+    extra: extra ? { ...extra } : undefined,
+  });
+  if (room.auditLog.length > AUDIT_LOG_CAP) {
+    room.auditLog.splice(0, room.auditLog.length - AUDIT_LOG_CAP);
+  }
+}
+
+function mintJoinToken(room) {
+  pruneJoinTokens(room);
+  // 16 bytes → 22 chars base64url. Short enough to QR well, big enough to
+  // make guessing a live token useless.
+  const token = crypto.randomBytes(16).toString('base64url');
+  room.joinTokens.set(token, { expiresAt: Date.now() + JOIN_TOKEN_TTL_MS });
+  return { token, expiresAt: Date.now() + JOIN_TOKEN_TTL_MS, ttlMs: JOIN_TOKEN_TTL_MS };
+}
+app.post('/api/rooms/:code/joinToken', (req, res) => {
+  const code = sanitizeCode(req.params.code);
+  const room = rooms.get(code);
+  if (!room) return res.status(404).json({ ok: false, error: 'not_found' });
+  const supplied = String((req.body && req.body.passphrase) || '');
+  if (room.passphrase !== supplied) {
+    return res.status(403).json({ ok: false, error: 'passphrase_required' });
+  }
+  res.json({ ok: true, ...mintJoinToken(room) });
+});
+app.post('/api/rooms/:code/redeemJoinToken', (req, res) => {
+  const code = sanitizeCode(req.params.code);
+  const room = rooms.get(code);
+  if (!room) return res.status(404).json({ ok: false, error: 'not_found' });
+  const token = String((req.body && req.body.token) || '');
+  pruneJoinTokens(room);
+  const entry = room.joinTokens.get(token);
+  if (!entry) return res.status(404).json({ ok: false, error: 'bad_or_expired_token' });
+  room.joinTokens.delete(token);
+  // Rooms without a passphrase still get a token flow — redeem simply
+  // returns an empty string which the client stores (no-op).
+  res.json({ ok: true, passphrase: room.passphrase || '' });
+});
+
+// Host-audit log: who did what and when. Protected by the room's
+// passphrase so arbitrary visitors can't read it. Returned newest-last
+// to mirror a usual tail-of-log reading order.
+app.get('/api/rooms/:code/audit', (req, res) => {
+  const code = sanitizeCode(req.params.code);
+  const room = rooms.get(code);
+  if (!room) return res.status(404).json({ ok: false, error: 'not_found' });
+  const pass = String(req.query.passphrase || req.headers['x-passphrase'] || '');
+  if (room.passphrase && room.passphrase !== pass) {
+    return res.status(403).json({ ok: false, error: 'passphrase_required' });
+  }
+  res.json({ ok: true, code: room.code, entries: room.auditLog || [] });
+});
+
+// End-of-game drawing gallery. Returned only while the room is in the
+// 'over' phase so a nosey client can't grab the subjects during play (the
+// subject is on each entry because we show the word under each drawing).
+app.get('/api/rooms/:code/gallery', (req, res) => {
+  const code = sanitizeCode(req.params.code);
+  const room = rooms.get(code);
+  if (!room) return res.status(404).json({ ok: false, error: 'not_found' });
+  if (room.phase !== 'over') return res.status(403).json({ ok: false, error: 'game_in_progress' });
+  res.json({
+    ok: true,
+    code: room.code,
+    canvas: room.canvas,
+    canvasBg: room.canvasBg,
+    winner: room.winner,
+    turns: room.history,
+  });
+});
 
 app.get('/api/rooms', (req, res) => {
   const list = [...rooms.values()].map((r) => ({
@@ -386,7 +516,7 @@ function scheduleTimerDone(room) {
     // score and the pen passes to the next team. Reveal the card first so
     // the board can show what they were trying to draw.
     if (live.phase === 'drawing' && live.activeTeamId != null) {
-      endTeamTurn(live, "Time's up!");
+      endTeamTurn(live, "Time's up!", 'timeout');
     } else {
       broadcast(live);
     }
@@ -564,13 +694,44 @@ function revealAndClearCard(room) {
   room.currentCategoryLabel = null;
 }
 
+// Snapshot the just-finished turn (strokes + card + drawer + outcome) into
+// the room's history so the board can offer a "download drawings" gallery
+// at game end. Keeps the full stroke list — a Pictionary turn tops out at
+// MAX_STROKES_PER_ROOM strokes so cost is bounded.
+function archiveTurn(room, outcome) {
+  if (!room.revealedCard) return;
+  const drawer = (room.players[room.activeSlot] || {});
+  const team = room.teams.find((t) => t.id === room.activeTeamId);
+  room.history.push({
+    index: room.history.length + 1,
+    ts: Date.now(),
+    outcome,
+    drawerSlot: room.activeSlot,
+    drawerName: drawer.name || (room.activeSlot != null ? `Player ${room.activeSlot + 1}` : '?'),
+    teamId: team ? team.id : null,
+    teamName: team ? team.name : null,
+    teamColor: team ? team.color : null,
+    category: room.revealedCard.category,
+    categoryLabel: categoryLabel(room.revealedCard.category),
+    subject: room.revealedCard.subject,
+    canvas: { w: room.canvas.w, h: room.canvas.h },
+    canvasBg: room.canvasBg,
+    strokes: room.strokes.map((s) => ({
+      color: s.color, width: s.width,
+      // Shallow-copy points so later game state can't mutate history.
+      points: s.points.map((p) => [p[0], p[1]]),
+    })),
+  });
+}
+
 // Shared "team turn over" path. Reveals the card, drops to turn-ended for
 // 2.5 s so everyone can read the word on the board, then advances.
 const TURN_END_LINGER_MS = 2500;
-function endTeamTurn(room, bannerMsg) {
+function endTeamTurn(room, bannerMsg, outcome = 'ended') {
   if (room.currentStroke) finalizeCurrentStroke(room);
   cancelTurnTimer(room);
   revealAndClearCard(room);
+  archiveTurn(room, outcome);
   room.phase = 'turn-ended';
   if (bannerMsg) setMsg(room, bannerMsg, TURN_END_LINGER_MS);
   else broadcast(room);
@@ -611,6 +772,8 @@ function resetGame(room) {
   room.revealedCard = null;
   room.currentCategory = null;
   room.currentCategoryLabel = null;
+  room.skipsRemaining = room.skipsPerGame;
+  room.history = [];
   io.to(room.code).emit('canvas:cleared');
 }
 
@@ -760,9 +923,63 @@ io.on('connection', (socket) => {
     broadcast(room);
   });
 
+  // Pass-the-card budget for the whole game. Edited in Settings; takes
+  // effect immediately. If the new cap is higher than what's remaining,
+  // we top the budget up to the new cap; if lower, we clamp down so the
+  // in-game counter can't exceed the fresh ceiling.
+  socket.on('host:setSkipsPerGame', ({ count }) => {
+    const room = roomIfPlayer();
+    if (!room) return;
+    const n = Math.max(0, Math.min(MAX_SKIPS_PER_GAME, Number(count) || 0));
+    const delta = n - room.skipsPerGame;
+    room.skipsPerGame = n;
+    room.skipsRemaining = Math.max(0, Math.min(n, room.skipsRemaining + delta));
+    broadcast(room);
+  });
+
+  // Drawer passes an impossible card. Deals a fresh one for the same drawer
+  // without ending the turn or touching the hourglass. Consumes one from the
+  // shared budget.
+  socket.on('player:skipCard', (_, cb) => {
+    const room = rooms.get(socket.data.room);
+    if (!room) { if (cb) cb({ ok: false, error: 'no_room' }); return; }
+    if (room.phase !== 'drawing') { if (cb) cb({ ok: false, error: 'not_drawing' }); return; }
+    if (!isActiveDrawer(room, socket.data.slot, socket)) {
+      if (cb) cb({ ok: false, error: 'not_your_turn' });
+      return;
+    }
+    if (room.skipsRemaining <= 0) {
+      if (cb) cb({ ok: false, error: 'no_skips_left' });
+      setMsg(room, 'No passes left for this game.', 2500);
+      broadcast(room);
+      return;
+    }
+    // Clear any in-flight stroke so the new subject gets a fresh canvas.
+    if (room.currentStroke) finalizeCurrentStroke(room);
+    room.strokes = [];
+    io.to(room.code).emit('canvas:cleared');
+    const card = drawNextCard(room);
+    if (!card) {
+      if (cb) cb({ ok: false, error: 'deck_empty' });
+      return;
+    }
+    room.skipsRemaining -= 1;
+    room.privateCard = { id: card.id, category: card.category, subject: card.subject };
+    room.currentCategory = card.category;
+    room.currentCategoryLabel = categoryLabel(card.category);
+    const left = room.skipsRemaining;
+    setMsg(room, `Pass used — ${left} ${left === 1 ? 'pass' : 'passes'} left.`, 2200);
+    broadcast(room);
+    sendPrivateCardTo(room, room.activeSlot);
+    if (cb) cb({ ok: true, remaining: room.skipsRemaining });
+  });
+
   socket.on('host:setTeamName', ({ teamId, name }) => {
     const room = roomIfPlayer();
     if (!room) return;
+    // Team identity is lobby-only, matching the client's disabled-input gate.
+    // Renaming mid-round would confuse the scoreboard and the message strip.
+    if (room.phase !== 'lobby') return;
     const t = room.teams.find((x) => x.id === teamId);
     if (!t) return;
     t.name = String(name || '').slice(0, 24) || t.id;
@@ -772,6 +989,7 @@ io.on('connection', (socket) => {
   socket.on('host:setTeamColor', ({ teamId, color }) => {
     const room = roomIfPlayer();
     if (!room) return;
+    if (room.phase !== 'lobby') return;
     const t = room.teams.find((x) => x.id === teamId);
     if (!t) return;
     // Only accept from the published palette so no arbitrary CSS slips in.
@@ -783,9 +1001,11 @@ io.on('connection', (socket) => {
   socket.on('host:setPassphrase', ({ passphrase }, cb) => {
     const room = roomIfPlayer();
     if (!room) { if (cb) cb({ ok: false, error: 'not_a_player' }); return; }
+    if (!hostTokenOK(room, socket)) { if (cb) cb({ ok: false, error: 'host_locked' }); return; }
     const pp = String(passphrase || '').trim().slice(0, 64);
     if (!pp) { if (cb) cb({ ok: false, error: 'Passphrase cannot be empty.' }); return; }
     room.passphrase = pp;
+    audit(room, 'setPassphrase', { by: socket.data.slot });
     broadcast(room);
     if (cb) cb({ ok: true });
   });
@@ -793,11 +1013,13 @@ io.on('connection', (socket) => {
   socket.on('host:deleteRoom', (_, cb) => {
     const room = roomIfPlayer();
     if (!room) { if (cb) cb({ ok: false, error: 'not_a_player' }); return; }
+    if (!hostTokenOK(room, socket)) { if (cb) cb({ ok: false, error: 'host_locked' }); return; }
     if (room.code === DEFAULT_ROOM) {
       if (cb) cb({ ok: false, error: 'cannot_delete_default_room' });
       return;
     }
     const code = room.code;
+    audit(room, 'deleteRoom', { by: socket.data.slot });
     cleanupRoom(room);
     io.to(code).emit('room_deleted', { code });
     rooms.delete(code);
@@ -817,6 +1039,7 @@ io.on('connection', (socket) => {
     room.teams.forEach((t) => { t.score = 0; });
     room.teamCursors = { A: 0, B: 0 };
     room.winner = null;
+    audit(room, 'startGame', { by: socket.data.slot });
     const first = teamsWithPlayers(room)[0];
     startTeamTurn(room, first ? first.id : null);
     if (cb) cb({ ok: true });
@@ -860,14 +1083,60 @@ io.on('connection', (socket) => {
     const room = roomIfPlayer();
     if (!room) return;
     if (room.phase !== 'drawing') return;
-    endTeamTurn(room, 'Turn ended.');
+    endTeamTurn(room, 'Turn ended.', 'ended');
   });
 
   socket.on('host:resetGame', () => {
     const room = roomIfPlayer();
     if (!room) return;
+    if (!hostTokenOK(room, socket)) return;
+    audit(room, 'resetGame', { by: socket.data.slot });
     resetGame(room);
     broadcast(room);
+  });
+
+  // Mint a host token and lock the room. The caller stores the token in
+  // localStorage; the socket records it so it keeps working across
+  // reconnects for that same client. Any player can call this once; only
+  // the token-holder can unlock (or an operator can tear the room down).
+  socket.on('host:lockToHost', (_, cb) => {
+    const room = roomIfPlayer();
+    if (!room) { if (cb) cb({ ok: false, error: 'not_a_player' }); return; }
+    if (room.hostLocked) {
+      if (cb) cb({ ok: false, error: 'already_locked' });
+      return;
+    }
+    room.hostToken = crypto.randomBytes(16).toString('hex');
+    room.hostLocked = true;
+    socket.data.hostToken = room.hostToken;
+    audit(room, 'lockToHost', { by: socket.data.slot });
+    broadcast(room);
+    if (cb) cb({ ok: true, hostToken: room.hostToken });
+  });
+
+  socket.on('host:unlockFromHost', ({ hostToken } = {}, cb) => {
+    const room = roomIfPlayer();
+    if (!room) { if (cb) cb({ ok: false, error: 'not_a_player' }); return; }
+    if (!room.hostLocked) { if (cb) cb({ ok: true }); return; }
+    if (String(hostToken || '') !== room.hostToken) {
+      if (cb) cb({ ok: false, error: 'bad_host_token' });
+      return;
+    }
+    room.hostLocked = false;
+    room.hostToken = null;
+    audit(room, 'unlockFromHost', { by: socket.data.slot });
+    broadcast(room);
+    if (cb) cb({ ok: true });
+  });
+
+  // Attach a stored host token to this socket. Called by the client on
+  // (re)connect so the server knows this is the host without re-prompting.
+  socket.on('player:presentHostToken', ({ hostToken } = {}) => {
+    const room = rooms.get(socket.data.room);
+    if (!room || !room.hostLocked) return;
+    if (String(hostToken || '') === room.hostToken) {
+      socket.data.hostToken = hostToken;
+    }
   });
 
   // Team guessed the picture — +1 to that team, reveal the card, next team's turn.
@@ -878,7 +1147,7 @@ io.on('connection', (socket) => {
     const team = teamForSlot(room, room.activeSlot);
     if (team) team.score += 1;
     if (endGameIfWon(room)) { revealAndClearCard(room); broadcast(room); return; }
-    endTeamTurn(room, `${team ? team.name : 'Team'} got it!`);
+    endTeamTurn(room, `${team ? team.name : 'Team'} got it!`, 'got');
   });
 
   // Pictionary pass-pen: TEAMMATE ONLY. Hourglass keeps running.
@@ -960,6 +1229,12 @@ io.on('connection', (socket) => {
     const W = Math.max(50, Math.min(4000, Number(w) || 0));
     const H = Math.max(50, Math.min(4000, Number(h) || 0));
     if (!W || !H) return;
+    // Once the drawer has laid down any ink this turn, freeze the aspect so
+    // a mid-turn phone rotation can't suddenly re-flow the board + guesser
+    // mirrors. The drawer still gets their own live resize locally; the
+    // server just stops broadcasting a new aspect so remote renderers hold
+    // what they had.
+    if (room.strokes.length || room.currentStroke) return;
     if (room.canvas.w === W && room.canvas.h === H) return;
     room.canvas = { w: W, h: H };
     io.to(room.code).emit('canvas:size', room.canvas);

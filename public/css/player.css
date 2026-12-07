@@ -298,3 +298,18 @@ button.team-swatch:disabled { opacity: 0.45; cursor: not-allowed; }
 .category-hint .hint-value {
   color: var(--accent); font-weight: 800; font-size: 1.1rem;
 }
+
+/* --- End-of-game action row --- */
+.end-actions {
+  display: flex; flex-direction: column; gap: 10px;
+  margin-top: 16px;
+}
+.end-actions button { padding: 12px; font-size: 1rem; width: 100%; }
+
+/* --- Settings-locked hint --- */
+.locked-hint { color: var(--dim); font-style: italic; margin: 4px 0 10px; }
+input:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
+
+/* --- Pass-this-card row on the drawer's private card --- */
+.card-pass-row { margin-top: 10px; display: flex; justify-content: flex-end; }
+.card-pass-row button:disabled { opacity: 0.45; }

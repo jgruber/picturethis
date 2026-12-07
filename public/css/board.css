@@ -233,3 +233,15 @@ button.rules-btn {
   .play-top { justify-content: center; }
   .scores-strip { justify-content: center; }
 }
+
+/* --- Winner banner actions --- */
+.winner-actions {
+  margin-top: 20px; display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.winner-actions button {
+  padding: 12px 20px; font-size: 1.05rem; font-weight: 600;
+  background: var(--accent, #fef3c7); color: #211a04; border: 0; border-radius: 8px;
+  cursor: pointer;
+}
+.winner-actions button:disabled { opacity: 0.55; cursor: not-allowed; }
+.winner-actions .hint { color: var(--dim, #94a3b8); font-size: 0.9rem; min-height: 1.1em; }

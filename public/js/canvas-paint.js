@@ -200,5 +200,7 @@
     };
   }
 
-  window.DGPainter = { create: createPainter };
+  // strokeFromPoints is exposed so one-off renderers (e.g. the end-of-game
+   // gallery) can reuse exactly the same stroke look as the live board.
+  window.DGPainter = { create: createPainter, strokeFromPoints };
 })();

@@ -121,19 +121,75 @@
     }
   }
 
-  function playerPageUrl(slot, code) {
+  // One-shot join token cached per board load. We refresh well before TTL so
+  // the QR codes on screen stay redeemable without flickering URLs. Null
+  // until the first mint lands.
+  let joinToken = null;
+  let joinTokenExpiresAt = 0;
+  let joinTokenInFlight = null;
+  const JOIN_TOKEN_REFRESH_LEAD_MS = 60 * 1000;
+
+  async function ensureJoinToken(code) {
+    const pass = DG.getPassphrase ? DG.getPassphrase() : '';
+    if (!pass) return '';
+    const now = Date.now();
+    if (joinToken && now < joinTokenExpiresAt - JOIN_TOKEN_REFRESH_LEAD_MS) {
+      return joinToken;
+    }
+    if (joinTokenInFlight) return joinTokenInFlight;
+    joinTokenInFlight = (async () => {
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(code)}/joinToken`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ passphrase: pass }),
+        });
+        const j = await res.json();
+        if (!j || !j.ok) throw new Error(j && j.error || 'mint_failed');
+        joinToken = j.token;
+        joinTokenExpiresAt = j.expiresAt;
+        return joinToken;
+      } catch (_) {
+        return '';
+      } finally {
+        joinTokenInFlight = null;
+      }
+    })();
+    return joinTokenInFlight;
+  }
+
+  function playerPageUrl(slot, code, tokenOverride) {
     const base = window.location.origin + '/player.html';
     const pass = DG.getPassphrase ? DG.getPassphrase() : '';
     let url = `${base}?room=${encodeURIComponent(code)}&slot=${slot}`;
-    if (pass) url += `&pass=${encodeURIComponent(pass)}`;
+    // Prefer the one-shot token so the plaintext passphrase never shows up
+    // on the big board. Fall back to ?pass= only if token minting failed
+    // (a no-passphrase room doesn't need either).
+    const tk = tokenOverride != null ? tokenOverride : joinToken;
+    if (tk) url += `&join=${encodeURIComponent(tk)}`;
+    else if (pass) url += `&pass=${encodeURIComponent(pass)}`;
     return url;
   }
 
+  // Remember what token the on-screen QRs were drawn with. When ensureJoinToken
+  // produces a newer one we repaint; otherwise we leave them alone, so renders
+  // triggered by mint callbacks don't loop forever.
+  let qrTokenInUse = null;
   function renderLobby(state) {
     $lobby.hidden = false;
     $play.hidden = true;
     $winner.hidden = true;
     $qrGrid.innerHTML = '';
+    const code = state.code;
+    const pass = DG.getPassphrase ? DG.getPassphrase() : '';
+    // Kick a mint if the room needs one; a later arrival triggers a repaint
+    // only when the token value actually changes.
+    if (pass) {
+      ensureJoinToken(code).then((tk) => {
+        if (tk && tk !== qrTokenInUse && !$lobby.hidden) renderLobby(state);
+      });
+    }
+    qrTokenInUse = joinToken;
     const teamColor = (id) => {
       const t = state.teams.find((x) => x.id === id);
       return t ? t.color : '#777';
@@ -255,4 +311,123 @@
   window.addEventListener('resize', () => {
     requestAnimationFrame(() => { sizeFrame(); painter.resize(); });
   });
+
+  // ---- End-of-game "Download drawings" gallery ----
+  // Fetches the archived turns from the server, renders each onto its own
+  // canvas with a caption (round #, team, subject, outcome), composites the
+  // lot into a vertical strip, and triggers a PNG download.
+  const $downloadBtn = document.getElementById('downloadGalleryBtn');
+  const $galleryHint = document.getElementById('galleryHint');
+  if ($downloadBtn) {
+    $downloadBtn.addEventListener('click', async () => {
+      $downloadBtn.disabled = true;
+      $galleryHint.textContent = 'Building…';
+      try {
+        const res = await fetch(`/api/rooms/${encodeURIComponent(DG.room)}/gallery`);
+        const j = await res.json();
+        if (!j.ok) throw new Error(j.error || 'gallery_fetch_failed');
+        if (!j.turns.length) throw new Error('no_turns');
+        const blob = await buildGalleryPng(j);
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `picturethis-${DG.room}-${new Date().toISOString().slice(0,10)}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 2000);
+        $galleryHint.textContent = `Saved ${j.turns.length} drawing${j.turns.length === 1 ? '' : 's'}.`;
+      } catch (e) {
+        $galleryHint.textContent = e.message === 'no_turns'
+          ? 'No completed turns to save.'
+          : 'Could not build gallery.';
+      } finally {
+        $downloadBtn.disabled = false;
+      }
+    });
+  }
+
+  async function buildGalleryPng(data) {
+    // Render each turn into a tile. Tile = fixed-width image area + caption.
+    // Then stack tiles vertically into one PNG with a title row at the top.
+    const TILE_W = 900;        // image area pixels
+    const IMAGE_PAD = 24;      // space inside the tile around the drawing
+    const CAPTION_H = 96;      // caption band height
+    const GAP = 20;            // between tiles
+    const TITLE_H = 110;
+
+    const tiles = data.turns.map((t) => {
+      // Preserve the drawer's aspect ratio for each turn individually.
+      const aspect = t.canvas.h / Math.max(1, t.canvas.w);
+      const imgW = TILE_W - IMAGE_PAD * 2;
+      const imgH = Math.max(120, Math.min(1400, Math.round(imgW * aspect)));
+      return { turn: t, imgW, imgH, tileH: imgH + IMAGE_PAD * 2 + CAPTION_H };
+    });
+    const totalH = TITLE_H + GAP + tiles.reduce((s, t) => s + t.tileH + GAP, 0);
+
+    const out = document.createElement('canvas');
+    out.width = TILE_W;
+    out.height = totalH;
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = '#0f172a';
+    ctx.fillRect(0, 0, out.width, out.height);
+    // Title
+    ctx.fillStyle = '#fef3c7';
+    ctx.font = 'bold 36px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`Picture This — ${data.code}`, out.width / 2, 46);
+    ctx.fillStyle = '#cbd5e1';
+    ctx.font = '20px system-ui, -apple-system, sans-serif';
+    const w = data.winner;
+    ctx.fillText(
+      w ? `Winner: ${w.teamName} (${w.score})` : 'Game over',
+      out.width / 2, 86);
+
+    let y = TITLE_H + GAP;
+    for (const { turn, imgW, imgH, tileH } of tiles) {
+      // Tile background
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(0, y, out.width, tileH);
+      // Drawing area
+      const ix = IMAGE_PAD;
+      const iy = y + IMAGE_PAD;
+      ctx.fillStyle = turn.canvasBg || '#ffffff';
+      ctx.fillRect(ix, iy, imgW, imgH);
+      // Render strokes into the drawing area. The server stores normalized
+      // (0..1) coordinates and widths relative to the drawer's canvas width.
+      const drawerW = Math.max(1, turn.canvas.w);
+      for (const s of turn.strokes) {
+        const pts = s.points.map(([nx, ny]) => [ix + nx * imgW, iy + ny * imgH]);
+        const widthScaled = s.width * (imgW / drawerW);
+        DGPainter.strokeFromPoints(ctx, pts, s.color, widthScaled);
+      }
+      // Caption band
+      const capY = iy + imgH;
+      // Team color strip on the left
+      if (turn.teamColor) {
+        ctx.fillStyle = turn.teamColor;
+        ctx.fillRect(ix, capY + 14, 10, CAPTION_H - 28);
+      }
+      // Caption text
+      const outcomeLabel = turn.outcome === 'got' ? '✓ Got it'
+        : turn.outcome === 'timeout' ? 'Timed out'
+        : 'Ended';
+      const captionX = ix + 24;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+      ctx.fillStyle = '#fef3c7';
+      ctx.font = 'bold 26px system-ui, -apple-system, sans-serif';
+      ctx.fillText(`#${turn.index} · ${turn.subject}`, captionX, capY + 40);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '18px system-ui, -apple-system, sans-serif';
+      ctx.fillText(
+        `${turn.categoryLabel || ''} — drawn by ${turn.drawerName} (${turn.teamName || '?'}) — ${outcomeLabel}`,
+        captionX, capY + 68,
+      );
+      y += tileH + GAP;
+    }
+
+    return await new Promise((resolve) => out.toBlob(resolve, 'image/png'));
+  }
 })();

@@ -70,6 +70,13 @@
       <div class="row">
         <button id="gotItBtn" class="good big" type="button" hidden>✓ My team guessed it (+1)</button>
       </div>
+      <!-- End-of-game action row: shows on the winner screen so nobody has to
+           dig into Settings to start another game or leave. -->
+      <div class="end-actions" id="endGameActions" hidden>
+        <button id="endPlayAgain" class="primary" type="button">Play another game</button>
+        <button id="endDeleteRoom" class="danger" type="button">Delete room</button>
+        <button id="endExit" class="ghost" type="button">Exit to home</button>
+      </div>
     </section>
 
     <!-- Draw panel (active drawer only) -->
@@ -83,6 +90,11 @@
         <div class="card-topic" id="cardTopic">—</div>
         <div class="card-subject" id="cardSubject">—</div>
         <div class="hint">Others see only the category. Don't say the word aloud.</div>
+        <div class="card-pass-row">
+          <button id="skipCardBtn" class="ghost small" type="button" title="Impossible card? Swap for a fresh one (clock keeps running)">
+            Pass this card (<span id="skipCardLeft">—</span>)
+          </button>
+        </div>
       </div>
       <!-- Team color: tints the main board background while this team is drawing. -->
       <div class="team-bg-picker">
@@ -122,6 +134,7 @@
 
     <section class="drawer-card">
       <h3>Game setup <span class="hint">(lobby only)</span></h3>
+      <p id="settingsLockedHint" class="hint locked-hint" hidden>Roster + team identity locked while a game is in progress. Turn length and win target still change on the fly.</p>
       <label>Players in pool:
         <select id="setNumPlayers">
           <option>2</option><option>3</option><option>4</option>
@@ -134,6 +147,9 @@
       </label>
       <label>Win at (points):
         <input id="setWinTarget" type="number" min="1" max="100" />
+      </label>
+      <label>Passes per game (shared):
+        <input id="setSkipsPerGame" type="number" min="0" max="10" />
       </label>
       <label>Team A name: <input id="setTeamA" type="text" maxlength="24" /></label>
       <div class="swatch-row">

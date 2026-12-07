@@ -55,8 +55,11 @@
   const $setNumPlayers = document.getElementById('setNumPlayers');
   const $setTurnSeconds = document.getElementById('setTurnSeconds');
   const $setWinTarget = document.getElementById('setWinTarget');
+  const $setSkipsPerGame = document.getElementById('setSkipsPerGame');
   const $setTeamA = document.getElementById('setTeamA');
   const $setTeamB = document.getElementById('setTeamB');
+  const $skipCardBtn = document.getElementById('skipCardBtn');
+  const $skipCardLeft = document.getElementById('skipCardLeft');
   const $swatchA = document.getElementById('swatchA');
   const $swatchB = document.getElementById('swatchB');
   const $timerEnabled = document.getElementById('timerEnabled');
@@ -282,6 +285,10 @@
     const cats = { P: 'Person / Place / Animal', O: 'Object', A: 'Action', D: 'Difficult', AP: 'All Play' };
     $cardTopic.textContent = cats[privateCard.category] || privateCard.category || 'Card';
     $cardSubject.textContent = privateCard.subject || '—';
+    const remaining = lastState && typeof lastState.skipsRemaining === 'number'
+      ? lastState.skipsRemaining : 0;
+    if ($skipCardLeft) $skipCardLeft.textContent = String(remaining);
+    if ($skipCardBtn) $skipCardBtn.disabled = remaining <= 0;
   }
 
   function showPanels(which) {
@@ -512,6 +519,18 @@
 
   $undoBtn.addEventListener('click',  () => sock.emit('draw:undo'));
   $clearBtn.addEventListener('click', () => sock.emit('draw:clear'));
+  if ($skipCardBtn) {
+    $skipCardBtn.addEventListener('click', () => {
+      // Cheap double-tap guard: disable until the next state lands.
+      $skipCardBtn.disabled = true;
+      sock.emit('player:skipCard', {}, (reply) => {
+        if (!reply || !reply.ok) {
+          // Re-enable so the drawer can try again (or read the server msg).
+          $skipCardBtn.disabled = (lastState && lastState.skipsRemaining) ? false : true;
+        }
+      });
+    });
+  }
   if ($bgPicker) {
     $bgPicker.addEventListener('input', () => {
       painter.setBgColor($bgPicker.value);
@@ -560,6 +579,9 @@
     if (document.activeElement !== $setNumPlayers)  $setNumPlayers.value = state.numPlayers;
     if (document.activeElement !== $setTurnSeconds) $setTurnSeconds.value = state.turnSeconds;
     if (document.activeElement !== $setWinTarget)   $setWinTarget.value   = state.winTarget;
+    if ($setSkipsPerGame && document.activeElement !== $setSkipsPerGame) {
+      $setSkipsPerGame.value = (state.skipsPerGame != null ? state.skipsPerGame : 2);
+    }
     const tA = state.teams.find((t) => t.id === 'A');
     const tB = state.teams.find((t) => t.id === 'B');
     if (tA && document.activeElement !== $setTeamA) $setTeamA.value = tA.name;
@@ -567,6 +589,16 @@
     const palette = (state.config && state.config.teamPalette) || [];
     renderTeamSwatches($swatchA, palette, tA ? tA.color : null, 'A', state.phase === 'lobby');
     renderTeamSwatches($swatchB, palette, tB ? tB.color : null, 'B', state.phase === 'lobby');
+    // Lock structural controls (player count + team names + team colours)
+    // once play starts so an idle tap in Settings can't redraw the roster or
+    // rename a team mid-round. turnSeconds / winTarget / timer stay editable
+    // because people genuinely want to tweak pace mid-game.
+    const lobby = state.phase === 'lobby';
+    $setNumPlayers.disabled = !lobby;
+    $setTeamA.disabled = !lobby;
+    $setTeamB.disabled = !lobby;
+    const lockedHint = document.getElementById('settingsLockedHint');
+    if (lockedHint) lockedHint.hidden = lobby;
 
     $timerEnabled.checked = !!(state.timer && state.timer.enabled);
 
@@ -626,6 +658,10 @@
   $setNumPlayers.addEventListener('change',  () => sock.emit('host:setNumPlayers', { numPlayers: Number($setNumPlayers.value) }));
   $setTurnSeconds.addEventListener('change', () => sock.emit('host:setTurnSeconds', { seconds: Number($setTurnSeconds.value) }));
   $setWinTarget.addEventListener('change',   () => sock.emit('host:setWinTarget',   { target: Number($setWinTarget.value) }));
+  if ($setSkipsPerGame) {
+    $setSkipsPerGame.addEventListener('change', () =>
+      sock.emit('host:setSkipsPerGame', { count: Number($setSkipsPerGame.value) }));
+  }
   $setTeamA.addEventListener('change', () => sock.emit('host:setTeamName', { teamId: 'A', name: $setTeamA.value }));
   $setTeamB.addEventListener('change', () => sock.emit('host:setTeamName', { teamId: 'B', name: $setTeamB.value }));
   $timerEnabled.addEventListener('change', () => sock.emit('timer:setEnabled', { enabled: $timerEnabled.checked }));
@@ -658,8 +694,38 @@
   $setDeleteRoom.addEventListener('click', () => {
     if (!confirm(`Delete room "${DG.room}"? Everyone will be disconnected.`)) return;
     sock.emit('host:deleteRoom', null, (reply) => {
-      if (reply && reply.ok) window.location.href = '/';
+      if (reply && reply.ok) window.location.replace('/');
       else alert('Could not delete: ' + ((reply && reply.error) || 'unknown'));
     });
   });
+
+  // ---- End-game action row (any player can trigger these — in this game
+  // family every joined player is effectively a host) ----
+  const $endActions = document.getElementById('endGameActions');
+  const $endPlayAgain = document.getElementById('endPlayAgain');
+  const $endDeleteRoom = document.getElementById('endDeleteRoom');
+  const $endExit = document.getElementById('endExit');
+  if ($endPlayAgain) {
+    $endPlayAgain.addEventListener('click', () => sock.emit('host:resetGame'));
+  }
+  if ($endDeleteRoom) {
+    $endDeleteRoom.addEventListener('click', () => {
+      if (!confirm(`Delete room "${DG.room}"? Everyone will be disconnected.`)) return;
+      sock.emit('host:deleteRoom', null, (reply) => {
+        if (reply && reply.ok) window.location.replace('/');
+        else alert('Could not delete: ' + ((reply && reply.error) || 'unknown'));
+      });
+    });
+  }
+  if ($endExit) {
+    $endExit.addEventListener('click', () => window.location.replace('/'));
+  }
+  // Toggle visibility from the existing render pass that already knows the
+  // phase. We piggyback on the state-event subscription so the actions show
+  // precisely when the "wins!" banner does.
+  function updateEndActionsVisibility(s) {
+    if (!$endActions) return;
+    $endActions.hidden = !s || s.phase !== 'over';
+  }
+  sock.on('state', (s) => updateEndActionsVisibility(s));
 })();
