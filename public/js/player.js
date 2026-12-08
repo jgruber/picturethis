@@ -576,6 +576,18 @@
   $closeSettings.addEventListener('click', closeDrawer);
   $settingsBackdrop.addEventListener('click', closeDrawer);
 
+  // ---- Universal dismissals: Cancel-to-home links + Escape handlers ----
+  document.querySelectorAll('[data-cancel-home]').forEach((el) => {
+    el.addEventListener('click', () => { window.location.href = '/'; });
+  });
+  window.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    // Settings drawer takes precedence
+    if (!$settingsDrawer.hidden) { e.preventDefault(); closeDrawer(); return; }
+    // Pre-game cards: slot picker or name entry visible → leave to home
+    if (!$slotPicker.hidden || !$nameEntry.hidden) { e.preventDefault(); window.location.href = '/'; }
+  });
+
   function renderSettings(state) {
     if (document.activeElement !== $setNumPlayers)  $setNumPlayers.value = state.numPlayers;
     if (document.activeElement !== $setTurnSeconds) $setTurnSeconds.value = state.turnSeconds;

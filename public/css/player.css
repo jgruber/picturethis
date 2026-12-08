@@ -313,3 +313,17 @@ input:disabled, select:disabled { opacity: 0.55; cursor: not-allowed; }
 /* --- Pass-this-card row on the drawer's private card --- */
 .card-pass-row { margin-top: 10px; display: flex; justify-content: flex-end; }
 .card-pass-row button:disabled { opacity: 0.45; }
+
+/* --- Cancel link under slot/name entry cards --- */
+.card-cancel {
+  display: block;
+  margin: 14px auto 0;
+  background: none;
+  border: none;
+  color: var(--dim, #8a8a95);
+  text-decoration: underline;
+  cursor: pointer;
+  font-size: 0.9rem;
+  padding: 6px 10px;
+}
+.card-cancel:hover { color: var(--fg, #fff); }
