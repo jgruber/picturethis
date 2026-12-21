@@ -172,6 +172,10 @@
     const me = state.players[slot];
     if (!me) { showSlotPicker(state); renderPhoneTimer(); renderSettings(state); return; }
 
+    // Pencil visibility: only once the player has a name registered on the
+    // server. Hidden during the slot-picker / no-name states.
+    $editNameBtn.hidden = !(me && me.name);
+
     // 1) Lobby: name entry until ready
     if (state.phase === 'lobby' && !me.ready) {
       showPanels('name');
@@ -301,6 +305,8 @@
 
   function showSlotPicker(state) {
     showPanels('slot');
+    const $edit = document.getElementById('editNameBtn');
+    if ($edit) $edit.hidden = true;
     $slotButtons.innerHTML = '';
     for (let i = 0; i < state.numPlayers; i++) {
       const p = state.players[i];
@@ -314,7 +320,19 @@
         const u = new URL(window.location.href);
         u.searchParams.set('slot', String(i));
         history.replaceState(null, '', u.toString());
-        sock.emit('join', { code: DG.room, role: 'player', slot });
+        // Re-join with the new slot. Must include the room passphrase —
+        // without it the server silently rejects the join, no state
+        // broadcast fires, and the name-entry card never shows.
+        const passphrase = (typeof DG.getPassphrase === 'function') ? DG.getPassphrase() : '';
+        sock.emit('join', { code: DG.room, role: 'player', slot, passphrase });
+        // Safety net: if we got nothing back from the join, at least show the
+        // name-entry card so the UI isn't dead. The next onState will reconcile.
+        const me = lastState && lastState.players && lastState.players[i];
+        if (!me || !me.ready) {
+          showPanels('name');
+          $slotLabel.textContent = `Player ${slot + 1}`;
+          $brand.textContent = `Player ${slot + 1}`;
+        }
       });
       $slotButtons.appendChild(b);
     }
@@ -498,6 +516,21 @@
   if (resizeObs) resizeObs.observe($canvasStage);
   window.addEventListener('orientationchange', () => {
     setTimeout(() => { painter.resize(); reportCanvasSize(); }, 200);
+  });
+
+  // Pencil icon in the topbar: change the player's name mid-game without
+  // dropping their seat or ready status.
+  const $editNameBtn = document.getElementById('editNameBtn');
+  $editNameBtn.addEventListener('click', async () => {
+    if (slot == null) return;
+    const current = (lastState && lastState.players && lastState.players[slot] && lastState.players[slot].name) || '';
+    const next = await window.modalPrompt('Change your name', {
+      defaultValue: current, okText: 'Save', placeholder: `Player ${slot + 1}`, allowEmpty: true,
+    });
+    if (next == null) return;
+    const trimmed = String(next).trim().slice(0, 24) || `Player ${slot + 1}`;
+    saveName(trimmed);
+    sock.emit('player:setName', { slot, name: trimmed });
   });
 
   // ---------- button wiring ----------
