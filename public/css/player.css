@@ -151,7 +151,7 @@ button.slot-btn.ghost::after { content: ' \2014 switch here'; color: var(--dim);
   font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase;
 }
 .bg-picker input[type="color"] {
-  width: 34px; height: 28px; padding: 0; margin: 0;
+  width: 44px; height: 44px; padding: 0; margin: 0;
   background: none; border: 1px solid var(--border); border-radius: 6px; cursor: pointer;
 }
 .bg-picker input[type="color"]::-webkit-color-swatch-wrapper { padding: 2px; }
@@ -193,6 +193,10 @@ button.slot-btn.ghost::after { content: ' \2014 switch here'; color: var(--dim);
   border-left: 1px solid var(--border);
   box-shadow: -4px 0 20px rgba(0,0,0,0.5);
   padding: 0; overflow-y: auto;
+  /* Respect iPhone notch / home indicator so the last card / submit
+     button doesn't tuck under the home-indicator bar. */
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
   transform: translateX(100%);
   transition: transform 0.25s cubic-bezier(0.22, 0.61, 0.36, 1);
 }
